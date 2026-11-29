@@ -10,7 +10,7 @@
 
 PORT ?= 8000
 
-.PHONY: all test serve experiment clean
+.PHONY: all test serve experiment experiment-linear clean
 
 all: test
 
@@ -22,6 +22,9 @@ serve:
 
 experiment:
 	@python3 -m experiments.probe_experiment
+
+experiment-linear:
+	@python3 -m experiments.linear_probing_experiment
 
 clean:
 	rm -rf src/__pycache__ tests/__pycache__ experiments/__pycache__

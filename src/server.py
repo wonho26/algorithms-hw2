@@ -3,7 +3,7 @@
 import argparse
 import html
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from src import shortener
 
@@ -37,7 +37,9 @@ def _page(title, content):
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{safe_title}</title>{STYLES}</head>"
         f"<body><header><nav><a href=\"/\">Shorten another URL</a> · "
-        '<a href="/table">Hash table</a></nav></header>'
+        '<a href="/table?strategy=chaining">Separate chaining</a> · '
+        '<a href="/table?strategy=linear_probing">Linear probing</a>'
+        "</nav></header>"
         f"<main><h1>{safe_title}</h1>{content}</main></body></html>"
     )
 
@@ -83,25 +85,44 @@ class ShortenerHandler(BaseHTTPRequestHandler):
             '<label for="url">URL to shorten</label><br>'
             '<input id="url" name="url" type="url" required '
             'placeholder="https://example.com/page">'
+            '<label for="strategy">Collision strategy</label>'
+            '<select id="strategy" name="strategy">'
+            '<option value="chaining">Separate chaining</option>'
+            '<option value="linear_probing">Linear probing</option>'
+            "</select>"
             '<button type="submit">Shorten</button></form>'
         )
         self._send_html(200, _page("URL shortener", content))
 
-    def _table(self):
-        table = shortener._url_to_code
+    def _table(self, strategy):
+        table = shortener.get_url_table(strategy)
         rows = []
         for bucket_number, entries in enumerate(table.iter_buckets()):
             nodes = []
             for url, code in entries:
                 safe_url = html.escape(url)
                 safe_code = html.escape(code, quote=True)
+                short_link = (
+                    f"/{safe_code}?{urlencode((('strategy', strategy),))}"
+                )
+                probe_details = ""
+                if strategy == shortener.LINEAR_PROBING:
+                    table.get(url)
+                    inspected = " → ".join(
+                        str(index) for index in table.last_probe_path
+                    )
+                    probe_details = (
+                        f"<br><strong>Probe path:</strong> "
+                        f"{html.escape(inspected)}"
+                    )
                 node = (
                     '<span class="chain-node">'
                     f"<strong>URL:</strong> <a href=\"{safe_url}\">{safe_url}</a>"
                     "<br><strong>Short code:</strong> "
-                    f"<a href=\"/{safe_code}\">{safe_code}</a>"
+                    f"<a href=\"{short_link}\">{safe_code}</a>"
                     "<br><strong>Short link:</strong> "
-                    f"<a href=\"/{safe_code}\">/{safe_code}</a>"
+                    f"<a href=\"{short_link}\">{short_link}</a>"
+                    f"{probe_details}"
                     f"{_hash_trace(url, table.bucket_count)}"
                     "</span>"
                 )
@@ -116,9 +137,24 @@ class ShortenerHandler(BaseHTTPRequestHandler):
                 f"<td>{chain}</td></tr>"
             )
 
+        if strategy == shortener.LINEAR_PROBING:
+            explanation = (
+                "<p>Each occupied slot is shown at its stored index. "
+                "Probe paths list the slots checked from the Horner hash "
+                "index through the matching key.</p>"
+            )
+            column_title = "Slot"
+        else:
+            explanation = (
+                "<p>Each chain is shown in linked-list order; arrows connect "
+                "nodes.</p>"
+            )
+            column_title = "Chain"
         content = (
-            "<p>Each chain is shown in linked-list order; arrows connect nodes.</p>"
-            "<table><thead><tr><th>Bucket</th><th>Chain</th></tr></thead>"
+            f"<p>Selected strategy: {html.escape(strategy)}</p>"
+            f"{explanation}"
+            "<table><thead><tr><th>Bucket</th>"
+            f"<th>{column_title}</th></tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table>"
         )
         self._send_html(200, _page("Hash table", content))
@@ -139,38 +175,67 @@ class ShortenerHandler(BaseHTTPRequestHandler):
             raise ValueError("Incomplete request body")
         content_type = self.headers.get_content_type()
         if content_type == "text/plain":
-            return body.decode("utf-8")
+            return body.decode("utf-8"), shortener.CHAINING
         if content_type == "application/x-www-form-urlencoded":
             fields = parse_qsl(
                 body.decode("utf-8"),
                 keep_blank_values=True,
                 strict_parsing=True,
             )
-            if len(fields) != 1 or fields[0][0] != "url":
-                raise ValueError("Form must contain exactly one URL field")
-            return fields[0][1]
+            url = None
+            strategy = shortener.CHAINING
+            found_url = False
+            found_strategy = False
+            for name, value in fields:
+                if name == "url" and not found_url:
+                    url = value
+                    found_url = True
+                elif name == "strategy" and not found_strategy:
+                    strategy = value
+                    found_strategy = True
+                else:
+                    raise ValueError("Form contains unexpected fields")
+            if not found_url:
+                raise ValueError("Form must contain a URL field")
+            return url, strategy
         raise ValueError("Use a plain-text URL or an HTML form")
+
+    @staticmethod
+    def _query_strategy(query):
+        strategy = shortener.CHAINING
+        found_strategy = False
+        for name, value in parse_qsl(query, keep_blank_values=True):
+            if name != "strategy" or found_strategy:
+                raise ValueError("Invalid query parameters")
+            strategy = value
+            found_strategy = True
+        if strategy not in (shortener.CHAINING, shortener.LINEAR_PROBING):
+            raise ValueError("Unknown hash table strategy")
+        return strategy
 
     def _shorten(self):
         try:
-            url = self._read_url()
-            code = shortener.shorten(url)
+            url, strategy = self._read_url()
+            code = shortener.shorten(url, strategy)
         except (UnicodeDecodeError, ValueError):
             self._error(400, "Invalid URL or request body")
             return
 
         safe_url = html.escape(url)
         safe_code = html.escape(code, quote=True)
+        short_link = (
+            f"/{safe_code}?{urlencode((('strategy', strategy),))}"
+        )
         content = (
             f"<p><strong>Original URL:</strong> {safe_url}</p>"
             "<p><strong>Short link:</strong> "
-            f"<a href=\"/{safe_code}\">/{safe_code}</a></p>"
+            f"<a href=\"{short_link}\">{short_link}</a></p>"
         )
         self._send_html(200, _page("URL shortened", content))
 
-    def _redirect(self, code):
+    def _redirect(self, code, strategy):
         try:
-            url = shortener.expand(code)
+            url = shortener.expand(code, strategy)
         except KeyError:
             self._error(404, "Short code not found")
             return
@@ -180,13 +245,25 @@ class ShortenerHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        parsed_path = urlsplit(self.path)
+        path = parsed_path.path
         if path == "/":
             self._home()
         elif path == "/table":
-            self._table()
+            try:
+                strategy = self._query_strategy(parsed_path.query)
+                shortener.get_url_table(strategy)
+            except ValueError:
+                self._error(400, "Invalid hash table strategy")
+                return
+            self._table(strategy)
         elif path.startswith("/") and path != "/":
-            self._redirect(path[1:])
+            try:
+                strategy = self._query_strategy(parsed_path.query)
+            except ValueError:
+                self._error(400, "Invalid hash table strategy")
+                return
+            self._redirect(path[1:], strategy)
         else:
             self._error(404, "Page not found")
 

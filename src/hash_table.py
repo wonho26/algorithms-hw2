@@ -118,3 +118,86 @@ class HashTable:
                     self._buckets[index],
                 )
                 node = node.next
+
+
+class LinearProbingHashTable(HashTable):
+    """A hash table that resolves collisions with linear probing."""
+
+    def __init__(self, bucket_count=8, fixed_size=False, max_load=0.75):
+        super().__init__(bucket_count, fixed_size, max_load)
+        self._buckets = [None] * bucket_count
+        self.last_probes = 0
+        self.last_probe_path = ()
+
+    def iter_buckets(self):
+        """Yield each slot's entry, or an empty tuple for an unused slot."""
+        for entry in self._buckets:
+            yield () if entry is None else (entry,)
+
+    def insert(self, key, value):
+        """Insert or replace a key, growing the table when configured."""
+        self._validate_key(key)
+        start = self._index(key)
+
+        for offset in range(self._bucket_count):
+            index = (start + offset) % self._bucket_count
+            entry = self._buckets[index]
+            if entry is None:
+                self._buckets[index] = (key, value)
+                self._size += 1
+                if (
+                    not self._fixed_size
+                    and self._max_load is not None
+                    and self._size / self._bucket_count > self._max_load
+                ):
+                    self._resize(self._bucket_count * 2)
+                return
+            if entry[0] == key:
+                self._buckets[index] = (key, value)
+                return
+
+        raise OverflowError("hash table is full")
+
+    def get(self, key):
+        """Return a value, raising KeyError if the key is absent."""
+        self._validate_key(key)
+        self.last_comparisons = 0
+        self.last_probes = 0
+        path = []
+        start = self._index(key)
+
+        for offset in range(self._bucket_count):
+            index = (start + offset) % self._bucket_count
+            path.append(index)
+            self.last_probes += 1
+            entry = self._buckets[index]
+            if entry is None:
+                self.last_probe_path = tuple(path)
+                raise KeyError(key)
+            self.last_comparisons += 1
+            if entry[0] == key:
+                self.last_probe_path = tuple(path)
+                return entry[1]
+
+        self.last_probe_path = tuple(path)
+        raise KeyError(key)
+
+    def _resize(self, bucket_count):
+        old_buckets = self._buckets
+        self._bucket_count = bucket_count
+        self._buckets = [None] * bucket_count
+        self._size = 0
+
+        for entry in old_buckets:
+            if entry is not None:
+                self._insert_without_resize(entry[0], entry[1])
+
+    def _insert_without_resize(self, key, value):
+        start = self._index(key)
+        for offset in range(self._bucket_count):
+            index = (start + offset) % self._bucket_count
+            if self._buckets[index] is None:
+                self._buckets[index] = (key, value)
+                self._size += 1
+                return
+        raise OverflowError("hash table is full")

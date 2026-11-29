@@ -37,6 +37,27 @@ class ShortenerTests(unittest.TestCase):
         self.assertEqual(shortener.expand(first_code), first_url)
         self.assertEqual(shortener.expand(second_code), second_url)
 
+    def test_both_collision_strategies_keep_independent_url_mappings(self):
+        url = "https://example.com/shared"
+
+        chaining_code = shortener.shorten(url)
+        linear_code = shortener.shorten(url, strategy="linear_probing")
+
+        self.assertEqual(chaining_code, "0")
+        self.assertEqual(linear_code, "0")
+        self.assertEqual(shortener.expand(chaining_code), url)
+        self.assertEqual(
+            shortener.expand(linear_code, strategy="linear_probing"),
+            url,
+        )
+
+    def test_unknown_strategy_is_rejected(self):
+        with self.assertRaises(ValueError):
+            shortener.shorten("https://example.com/invalid", strategy="unknown")
+
+        with self.assertRaises(ValueError):
+            shortener.expand("0", strategy="unknown")
+
     def test_invalid_urls_raise_value_error(self):
         for url in (
             "ftp://example.com/file",

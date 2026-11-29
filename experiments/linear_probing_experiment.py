@@ -49,6 +49,26 @@ def _mean_unsuccessful_comparisons(table, keys):
     return comparisons / len(keys)
 
 
+def _mean_successful_probes(table, keys):
+    probes = 0
+    for key in keys:
+        table.get(key)
+        probes += table.last_probes
+    return probes / len(keys)
+
+
+def _mean_unsuccessful_probes(table, keys):
+    probes = 0
+    for key in keys:
+        try:
+            table.get(key)
+        except KeyError:
+            probes += table.last_probes
+        else:
+            raise RuntimeError(f"generated unsuccessful probe exists: {key}")
+    return probes / len(keys)
+
+
 def run_experiment(
     bucket_count=BUCKET_COUNT,
     miss_samples=None,
@@ -90,29 +110,29 @@ def run_experiment(
         )
         linear_failure_theory = 0.5 * (
             1 + 1 / (1 - actual_alpha) ** 2
-        ) - 1
+        )
         results.append(
             {
                 "target_alpha": target_alpha,
                 "bucket_count": bucket_count,
                 "item_count": item_count,
                 "actual_alpha": actual_alpha,
-                "chaining_success_measured": _mean_successful_comparisons(
+                "chaining_success_node_comparisons_measured": _mean_successful_comparisons(
                     chaining_table,
                     inserted_urls,
                 ),
                 "chaining_success_theory": 1 + actual_alpha / 2,
-                "chaining_failure_measured": _mean_unsuccessful_comparisons(
+                "chaining_failure_node_comparisons_measured": _mean_unsuccessful_comparisons(
                     chaining_table,
                     misses,
                 ),
                 "chaining_failure_theory": actual_alpha,
-                "linear_success_measured": _mean_successful_comparisons(
+                "linear_success_slots_checked_measured": _mean_successful_probes(
                     linear_table,
                     inserted_urls,
                 ),
                 "linear_success_theory": linear_success_theory,
-                "linear_failure_measured": _mean_unsuccessful_comparisons(
+                "linear_failure_slots_checked_measured": _mean_unsuccessful_probes(
                     linear_table,
                     misses,
                 ),
@@ -129,13 +149,13 @@ def _write_csv(results):
         "bucket_count",
         "item_count",
         "actual_alpha",
-        "chaining_success_measured",
+        "chaining_success_node_comparisons_measured",
         "chaining_success_theory",
-        "chaining_failure_measured",
+        "chaining_failure_node_comparisons_measured",
         "chaining_failure_theory",
-        "linear_success_measured",
+        "linear_success_slots_checked_measured",
         "linear_success_theory",
-        "linear_failure_measured",
+        "linear_failure_slots_checked_measured",
         "linear_failure_theory",
     ]
     with RESULTS_PATH.open("w", newline="", encoding="utf-8") as output_file:
@@ -155,23 +175,43 @@ def _write_svg(results):
     panel_lefts = (55, 535)
     panels = (
         (
-            "Successful search comparisons",
+            "Successful search: chaining nodes / linear slots checked",
             "success",
             (
-                ("chaining_success_measured", "Chaining measured", "#1769aa", False),
-                ("chaining_success_theory", "Chaining theory", "#1769aa", True),
-                ("linear_success_measured", "Linear probing measured", "#2a9d8f", False),
-                ("linear_success_theory", "Linear probing theory", "#2a9d8f", True),
+                (
+                    "chaining_success_node_comparisons_measured",
+                    "Chaining nodes measured",
+                    "#1769aa",
+                    False,
+                ),
+                ("chaining_success_theory", "Chaining nodes theory", "#1769aa", True),
+                (
+                    "linear_success_slots_checked_measured",
+                    "Linear slots measured",
+                    "#2a9d8f",
+                    False,
+                ),
+                ("linear_success_theory", "Linear slots theory", "#2a9d8f", True),
             ),
         ),
         (
-            "Unsuccessful search comparisons",
+            "Unsuccessful search: chaining nodes / linear slots checked",
             "failure",
             (
-                ("chaining_failure_measured", "Chaining measured", "#d1495b", False),
-                ("chaining_failure_theory", "Chaining theory", "#d1495b", True),
-                ("linear_failure_measured", "Linear probing measured", "#f4a261", False),
-                ("linear_failure_theory", "Linear probing theory", "#f4a261", True),
+                (
+                    "chaining_failure_node_comparisons_measured",
+                    "Chaining nodes measured",
+                    "#d1495b",
+                    False,
+                ),
+                ("chaining_failure_theory", "Chaining nodes theory", "#d1495b", True),
+                (
+                    "linear_failure_slots_checked_measured",
+                    "Linear slots measured",
+                    "#f4a261",
+                    False,
+                ),
+                ("linear_failure_theory", "Linear slots theory", "#f4a261", True),
             ),
         ),
     )
@@ -275,21 +315,22 @@ def _write_svg(results):
 
 def _print_table(results):
     print(
-        "alpha  n      chaining success measured/theory  "
-        "chaining failure measured/theory  "
-        "linear success measured/theory  linear failure measured/theory"
+        "alpha  n      chaining success nodes measured/theory  "
+        "chaining failure nodes measured/theory  "
+        "linear success slots measured/theory  "
+        "linear failure slots measured/theory"
     )
     for result in results:
         print(
             f'{result["actual_alpha"]:5.2f}  '
             f'{result["item_count"]:5d}  '
-            f'{result["chaining_success_measured"]:7.3f}/'
+            f'{result["chaining_success_node_comparisons_measured"]:7.3f}/'
             f'{result["chaining_success_theory"]:7.3f}  '
-            f'{result["chaining_failure_measured"]:7.3f}/'
+            f'{result["chaining_failure_node_comparisons_measured"]:7.3f}/'
             f'{result["chaining_failure_theory"]:7.3f}  '
-            f'{result["linear_success_measured"]:7.3f}/'
+            f'{result["linear_success_slots_checked_measured"]:7.3f}/'
             f'{result["linear_success_theory"]:7.3f}  '
-            f'{result["linear_failure_measured"]:7.3f}/'
+            f'{result["linear_failure_slots_checked_measured"]:7.3f}/'
             f'{result["linear_failure_theory"]:7.3f}'
         )
 

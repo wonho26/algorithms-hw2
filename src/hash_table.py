@@ -13,18 +13,26 @@ class _Node:
 class HashTable:
     """A hash table with Horner hashing and linked-list buckets."""
 
-    def __init__(self, bucket_count=8, fixed_size=False):
+    def __init__(self, bucket_count=8, fixed_size=False, max_load=0.75):
         if not isinstance(bucket_count, int) or isinstance(bucket_count, bool):
             raise TypeError("bucket_count must be an integer")
         if bucket_count <= 0:
             raise ValueError("bucket_count must be positive")
         if not isinstance(fixed_size, bool):
             raise TypeError("fixed_size must be a boolean")
+        if max_load is not None and (
+            not isinstance(max_load, (int, float))
+            or isinstance(max_load, bool)
+        ):
+            raise TypeError("max_load must be a number or None")
+        if max_load is not None and max_load <= 0:
+            raise ValueError("max_load must be positive")
 
         self._bucket_count = bucket_count
         self._buckets = [None] * bucket_count
         self._size = 0
         self._fixed_size = fixed_size
+        self._max_load = max_load
         self.last_comparisons = 0
 
     @property
@@ -64,7 +72,11 @@ class HashTable:
         self._buckets[bucket_index] = _Node(key, value, self._buckets[bucket_index])
         self._size += 1
 
-        if not self._fixed_size and self._size / self._bucket_count > 0.75:
+        if (
+            not self._fixed_size
+            and self._max_load is not None
+            and self._size / self._bucket_count > self._max_load
+        ):
             self._resize(self._bucket_count * 2)
 
     def get(self, key):

@@ -63,6 +63,17 @@ class HashTableTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(table.get(f"key-{value}"), value)
 
+    def test_none_max_load_disables_resizing(self):
+        table = HashTable(bucket_count=4, max_load=None)
+
+        for value in range(10):
+            table.insert(f"key-{value}", value)
+
+        self.assertEqual(table.bucket_count, 4)
+        for value in range(10):
+            with self.subTest(value=value):
+                self.assertEqual(table.get(f"key-{value}"), value)
+
 
 if __name__ == "__main__":
     unittest.main()

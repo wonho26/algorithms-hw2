@@ -46,6 +46,16 @@ class HashTable:
     def __len__(self):
         return self._size
 
+    def iter_buckets(self):
+        """Yield each bucket's entries in linked-list traversal order."""
+        for head in self._buckets:
+            entries = []
+            node = head
+            while node is not None:
+                entries.append((node.key, node.value))
+                node = node.next
+            yield tuple(entries)
+
     def _index(self, key):
         value = 0
         for char in key:
